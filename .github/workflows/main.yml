@@ -5,7 +5,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -o STYLUXE-Android-project.zip -d src
+      - name: Unzip project
+        run: |
+          echo "Files in repo:"; ls -la
+          ZIP=$(ls *.zip | head -1)
+          echo "Using: $ZIP"
+          unzip -o "$ZIP" -d src
+          echo "Extracted:"; ls -la src
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
