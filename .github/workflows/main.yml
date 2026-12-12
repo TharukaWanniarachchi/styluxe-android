@@ -1,29 +1,55 @@
 name: Build STYLUXE APK
-on: [push, workflow_dispatch]
+
+# Builds the installable APK whenever you push, or when you click "Run workflow".
+# Download it from the run's Artifacts (STYLUXE-apk).
+
+on:
+  push:
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Unzip project
-        run: |
-          echo "Files in repo:"; ls -la
-          ZIP=$(ls *.zip | head -1)
-          echo "Using: $ZIP"
-          unzip -o "$ZIP" -d src
-          echo "Extracted:"; ls -la src
-      - uses: actions/setup-java@v4
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v3
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.7'
-      - run: gradle assembleDebug --no-daemon
-        working-directory: src
-      - uses: actions/upload-artifact@v4
+
+      - name: Load signing key
+        env:
+          KS: ${{ secrets.STYLUXE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/styluxe.jks"
+            echo "STYLUXE_KEYSTORE=$RUNNER_TEMP/styluxe.jks" >> "$GITHUB_ENV"
+            echo "Signing with the STYLUXE key."
+          else
+            echo "::warning::STYLUXE_KEYSTORE_BASE64 secret not set - APK is signed with a temporary debug key and will NOT install over an existing STYLUXE app."
+          fi
+
+      - name: Build APK
+        env:
+          STYLUXE_KEYSTORE_PASSWORD: ${{ secrets.STYLUXE_KEYSTORE_PASSWORD }}
+        run: |
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk STYLUXE.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: STYLUXE-apk
-          path: src/app/build/outputs/apk/debug/app-debug.apk
+          path: STYLUXE.apk
           if-no-files-found: error
