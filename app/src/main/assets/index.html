@@ -152,7 +152,6 @@ const DEFAULT_SETTINGS={
   addressBlock:'STYLUXE APPAREL,\n08, TEMPLE ROAD,\nMORAWAKA.\n0763080154\n0761308128',
   descBlock:'ALL KINDS T SHIRTS, JERSY, DENIM\nBAGS, BOTTOMS, TROUSERS, CAPS,\nSKINNY, JACKETS ALL IN ONE PLACE',
   currencyCode:'Rs.',
-  pdfStyle:'modern',
   paymentDetails:'STYLUXE (PVT) LTD\n94200235\nBOC\nMORAWAKA',
   terms:'Order will confirm by the Payment.\nIt takes 10 working days to complete the order.\n65% of the total amount of the order will be charged as advance.\nRs.5000 will be charged for sample for 2 designs.\nIf you cancel or returned the order we will returned 50% of full payment.',
   footer:'Thank for your order. All kind of T-Shirts, Shirts, Bottoms, Trousers, Shorts, Caps, Overalls, Skinny, Jackets, All Promotional wears.'
@@ -338,9 +337,7 @@ function renderSettings(){
   const ta=(l,k,v)=>`<div class="row col"><label>${l}</label><textarea oninput="settings.${k}=this.value">${v||''}</textarea></div>`;
   let h='';
   h+=`<div class="glabel">Business</div><div class="group">${fi('Company name','name',s.name)}${ta('Address block (left)','addressBlock',s.addressBlock)}${ta('Description block (middle)','descBlock',s.descBlock)}${fi('Currency','currencyCode',s.currencyCode)}
-    <div class="row"><label>PDF style</label><select onchange="settings.pdfStyle=this.value">
-      <option value="modern" ${s.pdfStyle!=='bold'?'selected':''}>Modern (light)</option>
-      <option value="bold" ${s.pdfStyle==='bold'?'selected':''}>Bold (dark header)</option></select></div></div>`;
+</div>`;
   h+=`<div class="glabel">Payment & Terms</div><div class="group">${ta('Payment details','paymentDetails',s.paymentDetails)}${ta('Terms (one per line)','terms',s.terms)}${ta('Footer line','footer',s.footer)}</div>`;
   h+=`<div class="hint">Payment details: four lines in this order: account name, account number, bank, branch. Or write your own labels, e.g. <b>SWIFT: BCEYLKLX</b>.</div>`;
   h+=`<div class="glabel">Cloud Sync</div><div class="group">
@@ -356,7 +353,6 @@ function renderSettings(){
 function previewPDF(){sharePDF(editing);}
 function fmtAmt(v){const n=Math.round((Number(v)||0)*100)/100;const neg=n<0;const [i,f]=Math.abs(n).toFixed(2).split('.');return (neg?'-':'')+i.replace(/\B(?=(\d{3})+(?!\d))/g,',')+'.'+f;}
 function renderPDF(d){
-  if(settings.pdfStyle==='bold')return renderPDFBold(d);
   const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'pt',format:'letter'}); // 612 x 792
   const PW=doc.internal.pageSize.getWidth(),PH=doc.internal.pageSize.getHeight();
   const M=44,R=PW-M,s=settings,k=KIND[d.kind],cur=(s.currencyCode||'Rs.').trim();
@@ -435,9 +431,11 @@ function renderPDF(d){
   if(hasDed(d))rows.push([`Less: ${dedLabel(d)}`,'- '+fmtAmt(d.deductionAmount)]);
   const finalLabel=k.showAdvance?'Balance Due':'Total';
   const finalVal=k.showAdvance?balanceDue(d):subTotal(d);
-  const totH=rows.length*20+34;
+  // payment details sit on the left, beside the totals (as in the approved sample)
+  const pdLines=(s.paymentDetails||'').split('\n').map(x=>x.trim()).filter(Boolean);
+  const totH=rows.length*20+34, pdH=pdLines.length?16+pdLines.length*12.5:0;
   let by=ty+18;
-  if(by+totH>BOT)by=newPage();
+  if(by+Math.max(totH,pdH)>BOT)by=newPage();
   const tx=316;
   let ry=by;
   rows.forEach(([a,b])=>{const f=fit(a,R-tx-98,9.5);T(f.t,tx+10,ry+5,{size:f.sz,color:grey});T(b,R-10,ry+5,{size:9.5,align:'right'});ry+=20;});
@@ -446,29 +444,12 @@ function renderPDF(d){
   T(finalLabel.toUpperCase(),tx+10,ry+9.5,{size:8.5,bold:true,color:white,cs:0.8});
   T(`${cur} ${fmtAmt(finalVal)}`,R-10,ry+8,{size:12,bold:true,color:gold,align:'right'});
   ry+=28;
-  let cy=ry+26;
-
-  // ---------- payment details: full-width bank band ----------
-  // Lines like "Bank: BOC" keep their own label. Four plain lines are read as
-  // account name / account number / bank / branch (the order used in Settings).
-  const pdLines=(s.paymentDetails||'').split('\n').map(x=>x.trim()).filter(Boolean);
   if(pdLines.length){
-    const std=['Account Name','Account No.','Bank','Branch'];
-    const cells=pdLines.map((l,i)=>{const m=l.match(/^([^:]{1,24}):\s*(.+)$/);
-      if(m)return [m[1].trim(),m[2].trim()];
-      return [pdLines.length<=4?std[i]:'',l];});
-    const perRow=Math.min(4,cells.length),cw=(R-M-28)/perRow,nRows=Math.ceil(cells.length/perRow);
-    const bandH=30+nRows*30;
-    if(cy+bandH>BOT)cy=newPage();
-    fill(M,cy,R-M,bandH,zebra);fill(M,cy,3,bandH,gold);
-    small(d.kind==='receipt'?'Our Bank Details':'Payment Details',M+16,cy+11);
-    cells.forEach(([lab,val],i)=>{
-      const cx=M+16+(i%perRow)*cw,yy=cy+28+Math.floor(i/perRow)*30;
-      if(lab)T(lab,cx,yy,{size:7.5,color:grey});
-      const f=fit(val,cw-10,10,true);T(f.t,cx,yy+10,{size:f.sz,bold:true});
-    });
-    cy+=bandH+24;
+    small('Payment Details',M,by+4);
+    let py=by+18;
+    pdLines.forEach((l,i)=>{const f=fit(l,tx-M-20,9.5,i===0);T(f.t,M,py,{size:f.sz,bold:i===0,color:i===0?ink:[70,70,76]});py+=12.5;});
   }
+  let cy=Math.max(ry,by+pdH)+28;
 
   // ---------- terms & conditions (not on receipts) ----------
   const terms=(s.terms||'').split('\n').map(x=>x.trim()).filter(Boolean);
@@ -500,124 +481,6 @@ function renderPDF(d){
     if(fl.length&&fl[0])T(fl,M,PH-48,{size:7.5,color:grey});
     T(`Page ${i} of ${n}`,R,PH-48,{size:7.5,color:grey,align:'right'});
   }
-  return doc;
-}
-/* ---------- PDF style 2: "Bold" (dark header band, gold accents) ---------- */
-function renderPDFBold(d){
-  const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'pt',format:'letter'});
-  const PW=doc.internal.pageSize.getWidth(),PH=doc.internal.pageSize.getHeight();
-  const M=44,R=PW-M,s=settings,k=KIND[d.kind],cur=(s.currencyCode||'Rs.').trim();
-  const ink=[28,28,32],grey=[112,112,120],soft=[190,190,198],hair=[226,226,232],dark=[18,18,22],gold=[240,165,0],white=[255,255,255],cream=[253,246,230];
-  const T=(t,x,y,o={})=>{doc.setFont('helvetica',o.bold?'bold':'normal');doc.setFontSize(o.size||9.5);const c=o.color||ink;doc.setTextColor(c[0],c[1],c[2]);
-    if(o.cs!==undefined)doc.setCharSpace(o.cs);doc.text(Array.isArray(t)?t:String(t),x,y,{align:o.align||'left',baseline:'top',lineHeightFactor:1.25});if(o.cs!==undefined)doc.setCharSpace(0);};
-  const fill=(x,y,w,h,c)=>{doc.setFillColor(c[0],c[1],c[2]);doc.rect(x,y,w,h,'F');};
-  const line=(x1,y1,x2,y2,c,w)=>{doc.setDrawColor(c[0],c[1],c[2]);doc.setLineWidth(w||0.6);doc.line(x1,y1,x2,y2);};
-  const rbox=(x,y,w,h,c,lw)=>{doc.setDrawColor(c[0],c[1],c[2]);doc.setLineWidth(lw||0.7);doc.roundedRect(x,y,w,h,4,4,'S');};
-  const wrap=(t,w,size,bold)=>{doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);return doc.splitTextToSize(String(t||''),w);};
-  const tw=(t,size,bold)=>{doc.setFont('helvetica',bold?'bold':'normal');doc.setFontSize(size);return doc.getTextWidth(String(t));};
-  const fit=(t,maxW,size,bold)=>{t=String(t);let sz=size;while(sz>7&&tw(t,sz,bold)>maxW)sz-=0.5;while(t.length>1&&tw(t,sz,bold)>maxW)t=t.slice(0,-2)+'…';return {t,sz};};
-  const small=(t,x,y,o={})=>T(String(t).toUpperCase(),x,y,{size:7,bold:true,color:grey,cs:0.9,...o});
-  const BOT=PH-60;
-
-  const newPage=()=>{doc.addPage();fill(0,0,PW,34,dark);fill(0,34,PW,3,gold);
-    T(s.name||'',M,12,{size:9,bold:true,color:white});T(`${k.label} #${d.number}  (continued)`,R,12,{size:9,color:gold,align:'right'});return 56;};
-
-  // ---------- dark header band ----------
-  const bandH=118;fill(0,0,PW,bandH,dark);fill(0,bandH,PW,4,gold);
-  const lh=64,lw=lh*WW/WH;doc.addImage(LOGO_DARK,'PNG',M,26,lw,lh);
-  const hx=M+lw+16,hw=290-lw;
-  T(s.name||'',hx,30,{size:15,bold:true,color:white});
-  const ln=(s.addressBlock||'').split('\n').map(x=>x.trim().replace(/,$/,'')).filter(Boolean);
-  const isPhone=x=>/^[\d\s\/+()-]{6,}$/.test(x);
-  const phones=ln.filter(isPhone),addr=ln.filter(x=>!isPhone(x)&&!/apparel$/i.test(x));
-  let hy=50;
-  if(addr.length){const a=wrap(addr.join(', '),hw,8.5);T(a,hx,hy,{size:8.5,color:soft});hy+=a.length*10.6;}
-  if(phones.length){T(phones.join('  •  '),hx,hy,{size:8.5,color:soft});hy+=10.6;}
-  T(k.label,R,30,{size:28,bold:true,color:gold,align:'right',cs:2});
-  T('#'+d.number,R,64,{size:13,bold:true,color:white,align:'right'});
-  let y=bandH+26;
-
-  // ---------- info cards ----------
-  const toLabel={invoice:'Billed To',quotation:'Prepared For',receipt:'Received From'}[d.kind];
-  const cards=[[toLabel,d.customerName||'—',2],['Date',fmtDate(d.date),1]];
-  if(k.showValid)cards.push(['Valid Until',fmtDate(d.validUntil),1]);
-  else cards.push([k.showAdvance?'Amount Due':'Total',`${cur} ${fmtAmt(k.showAdvance?balanceDue(d):subTotal(d))}`,1]);
-  const units=cards.reduce((a,c)=>a+c[2],0),gap=10,uw=(R-M-gap*(cards.length-1))/units;
-  let cx=M;
-  cards.forEach(([lab,val,u],i)=>{const w=uw*u;rbox(cx,y,w,46,hair);fill(cx,y+8,2.5,30,gold);
-    small(lab,cx+12,y+10);const f=fit(val,w-22,11.5,true);T(f.t,cx+12,y+24,{size:f.sz,bold:true});cx+=w+gap;});
-  y+=46+22;
-
-  // ---------- items table ----------
-  const cN=M,cD=M+30,cQ=344,cU=410,cA=488,hH=26;
-  const head=yy=>{fill(M,yy,R-M,hH,gold);const o={size:7.5,bold:true,color:dark,cs:0.6};
-    T('NO',cN+8,yy+9,o);T('DESCRIPTION',cD,yy+9,o);T('QTY',(cQ+cU)/2,yy+9,{...o,align:'center'});
-    T(`RATE (${cur.toUpperCase()})`,cA-10,yy+9,{...o,align:'right'});T(`AMOUNT (${cur.toUpperCase()})`,R-10,yy+9,{...o,align:'right'});return yy+hH;};
-  let ty=head(y);
-  d.items.forEach((it,i)=>{
-    const dl=wrap(it.details||'—',cQ-cD-12,9.5);const rh=Math.max(dl.length*11.9+14,26);
-    if(ty+rh>BOT)ty=head(newPage());
-    T(String(i+1).padStart(2,'0'),cN+8,ty+8,{size:9,bold:true,color:gold});
-    T(dl,cD,ty+8,{size:9.5});
-    T(String(it.quantity),(cQ+cU)/2,ty+8,{size:9.5,align:'center'});
-    T(fmtAmt(it.unitPrice),cA-10,ty+8,{size:9.5,align:'right'});
-    T(fmtAmt((+it.quantity||0)*(+it.unitPrice||0)),R-10,ty+8,{size:9.5,bold:true,align:'right'});
-    ty+=rh;line(M,ty,R,ty,hair,0.6);
-  });
-  line(M,ty,R,ty,dark,1.2);
-
-  // ---------- totals ----------
-  const rows=[['Subtotal',fmtAmt(subTotal(d))]];
-  if(k.showAdvance&&(+d.amountPaid||0)>0)rows.push([`Less: ${k.paidLabel}`,'- '+fmtAmt(d.amountPaid)]);
-  if(hasDed(d))rows.push([`Less: ${dedLabel(d)}`,'- '+fmtAmt(d.deductionAmount)]);
-  const finalLabel=k.showAdvance?'Balance Due':'Total',finalVal=k.showAdvance?balanceDue(d):subTotal(d);
-  let by=ty+16;if(by+rows.length*20+40>BOT)by=newPage();
-  const tx=316;let ry=by;
-  rows.forEach(([a,b])=>{const f=fit(a,R-tx-98,9.5);T(f.t,tx+10,ry+5,{size:f.sz,color:grey});T(b,R-10,ry+5,{size:9.5,align:'right'});ry+=20;});
-  ry+=6;fill(tx,ry,R-tx,32,gold);
-  T(finalLabel.toUpperCase(),tx+12,ry+11,{size:9,bold:true,color:dark,cs:0.8});
-  T(`${cur} ${fmtAmt(finalVal)}`,R-12,ry+9,{size:13,bold:true,color:dark,align:'right'});
-  ry+=32;
-  // a short note to the left of the totals
-  const note=d.kind==='quotation'?'Thank you for the opportunity. Prices are valid until the date shown above.':
-             d.kind==='receipt'?'This receipt confirms the payment received for the items listed.':'Please quote the invoice number when making your payment.';
-  T(wrap(note,250,8.5),M,by+5,{size:8.5,color:grey});
-  let cy=ry+26;
-
-  // ---------- terms ----------
-  const terms=(s.terms||'').split('\n').map(x=>x.trim()).filter(Boolean);
-  if(terms.length&&d.kind!=='receipt'){
-    if(cy+30>BOT)cy=newPage();
-    small('Terms & Conditions',M,cy,{color:dark});line(M,cy+12,M+40,cy+12,gold,1.5);cy+=20;
-    terms.forEach(t=>{const tl=wrap(t,R-M-14,8.5);const h=tl.length*10.6+4;if(cy+h>BOT)cy=newPage();
-      fill(M,cy+3,4,4,gold);T(tl,M+12,cy,{size:8.5,color:[70,70,76]});cy+=h;});
-    cy+=10;
-  }
-
-  // ---------- bottom: signature + dark bank-details band ----------
-  const pd=(s.paymentDetails||'').split('\n').map(x=>x.trim()).filter(Boolean);
-  const std=['Account Name','Account No.','Bank','Branch'];
-  const cells=pd.map((l,i)=>{const m=l.match(/^([^:]{1,24}):\s*(.+)$/);return m?[m[1].trim(),m[2].trim()]:[pd.length<=4?std[i]:'',l];});
-  const perRow=Math.max(1,Math.min(4,cells.length)),nRows=Math.ceil(cells.length/perRow);
-  const pbH=cells.length?28+nRows*28:0;
-  const pbTop=PH-50-pbH;           // band sits just above the footer line
-  const sigTop=pbTop-58;
-  if(cy>sigTop)newPage();
-  T(d.kind==='quotation'?'We look forward to working with you.':'Thank you for your business!',M,sigTop+26,{size:11,bold:true,color:dark});
-  line(R-170,sigTop+34,R,sigTop+34,dark,0.7);T('Authorised Signature',R-85,sigTop+39,{size:8,color:grey,align:'center'});
-  if(cells.length){
-    fill(0,pbTop,PW,pbH,dark);
-    small(d.kind==='receipt'?'Our Bank Details':'Payment Details',M,pbTop+10,{color:gold});
-    const cw=(R-M)/perRow;
-    cells.forEach(([lab,val],i)=>{const x=M+(i%perRow)*cw,yy=pbTop+26+Math.floor(i/perRow)*28;
-      if(lab)T(lab,x,yy,{size:7.5,color:soft});const f=fit(val,cw-10,10,true);T(f.t,x,yy+10,{size:f.sz,bold:true,color:white});});
-  }
-
-  // ---------- footer ----------
-  const n=doc.getNumberOfPages(),fl=wrap(s.footer||'',R-M-60,7.5);
-  for(let i=1;i<=n;i++){doc.setPage(i);
-    if(fl.length&&fl[0])T(fl,M,PH-40,{size:7.5,color:grey});
-    T(`Page ${i} of ${n}`,R,PH-40,{size:7.5,color:grey,align:'right'});}
   return doc;
 }
 async function sharePDF(d){
