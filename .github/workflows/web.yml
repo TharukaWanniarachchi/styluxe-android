@@ -1,7 +1,8 @@
 name: Publish STYLUXE web app
 
-# Publishes the iPhone "Add to Home Screen" version to GitHub Pages on every push to main.
-# One-time setup: Settings -> Pages -> Source: "GitHub Actions".
+# Publishes the iPhone "Add to Home Screen" version on every push to main,
+# to the gh-pages branch, which GitHub serves at:
+# https://tharukawanniarachchi.github.io/styluxe-android/
 # The Firebase sync details are NOT included here (this site is public).
 
 on:
@@ -10,20 +11,15 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  publish:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - name: Assemble site
@@ -33,9 +29,10 @@ jobs:
           cp app/src/main/assets/index.html app/src/main/assets/jspdf.umd.min.js _site/
           sed -i "s/__BUILD__/${{ github.run_number }}/" _site/sw.js
           touch _site/.nojekyll
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-      - id: deploy
-        uses: actions/deploy-pages@v4
+      - name: Push to gh-pages
+        run: |
+          cd _site
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Publish web app (build ${{ github.run_number }})"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" gh-pages
