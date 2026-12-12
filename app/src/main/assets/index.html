@@ -157,6 +157,10 @@ const DEFAULT_SETTINGS={
   terms:'Order will confirm by the Payment.\nIt takes 10 working days to complete the order.\n65% of the total amount of the order will be charged as advance.\nRs.5000 will be charged for sample for 2 designs.\nIf you cancel or returned the order we will returned 50% of full payment.',
   footer:'Thank for your order. All kind of T-Shirts, Shirts, Bottoms, Trousers, Shorts, Caps, Overalls, Skinny, Jackets, All Promotional wears.'
 };
+// Filled in by the GitHub build from repo secrets, so a fresh install connects to sync by itself.
+const BUILTIN_SYNC={projectId:'__STYLUXE_FIREBASE_PROJECT_ID__',apiKey:'__STYLUXE_FIREBASE_API_KEY__'};
+const hasBuiltin=()=>!!BUILTIN_SYNC.projectId&&!BUILTIN_SYNC.projectId.startsWith('__')&&!!BUILTIN_SYNC.apiKey&&!BUILTIN_SYNC.apiKey.startsWith('__');
+let settingsAt=0,settingsSnap='';
 let docs=[],settings={...DEFAULT_SETTINGS},sync={enabled:false,projectId:'',apiKey:''},
     counters={},pendingDeletes=[],filter=null,editing=null,syncState='disabled',lastSyncText='';
 
@@ -166,6 +170,8 @@ function load(){
   try{sync={...sync,...JSON.parse(localStorage.sx_sync||'{}')}}catch(e){}
   try{counters=JSON.parse(localStorage.sx_counters||'{}')}catch(e){counters={}}
   try{pendingDeletes=JSON.parse(localStorage.sx_pd||'[]')}catch(e){pendingDeletes=[]}
+  settingsAt=+localStorage.sx_settings_at||0;
+  if(!sync.projectId&&!sync.apiKey&&hasBuiltin()){sync={...sync,enabled:true,projectId:BUILTIN_SYNC.projectId,apiKey:BUILTIN_SYNC.apiKey};saveSync();}
 }
 const save=()=>localStorage.sx_docs=JSON.stringify(docs);
 const saveSettings=()=>localStorage.sx_settings=JSON.stringify(settings);
@@ -324,8 +330,8 @@ async function saveDoc(){
 }
 async function deleteDoc(){if(await ask('Delete this document?',[{t:'Delete',v:'del',c:'danger'},{t:'Cancel',v:null,c:'plain'}])!=='del')return;pendingDeletes.push(editing.id);savePD();docs=docs.filter(x=>x.id!==editing.id);save();render();flushDeletes();closeEditor();}
 
-function openSettings(){renderSettings();document.getElementById('settings').classList.remove('hidden');}
-function closeSettings(){saveSettings();saveSync();document.getElementById('settings').classList.add('hidden');restartPolling();render();if(ready())syncNow();}
+function openSettings(){settingsSnap=JSON.stringify(settings);renderSettings();document.getElementById('settings').classList.remove('hidden');}
+function closeSettings(){if(JSON.stringify(settings)!==settingsSnap){settingsAt=Date.now();localStorage.sx_settings_at=settingsAt;pushSettings();}saveSettings();saveSync();document.getElementById('settings').classList.add('hidden');restartPolling();render();if(ready())syncNow();}
 function renderSettings(){
   const s=settings;
   const fi=(l,k,v)=>`<div class="row col"><label>${l}</label><input value="${(v||'').replace(/"/g,'&quot;')}" oninput="settings.${k}=this.value"></div>`;
@@ -341,7 +347,7 @@ function renderSettings(){
     <div class="row"><label>Sync between devices</label><span class="toggle"><label class="switch"><input type="checkbox" ${sync.enabled?'checked':''} onchange="sync.enabled=this.checked;renderSettings()"><span class="slider"></span></label></span></div>
     ${sync.enabled?`<div class="row col"><label>Firebase Project ID</label><input value="${sync.projectId||''}" oninput="sync.projectId=this.value.trim()"></div>
     <div class="row col"><label>Firebase Web API Key</label><input value="${sync.apiKey||''}" oninput="sync.apiKey=this.value.trim()"></div>`:''}</div>
-    <div class="hint">${sync.enabled?'Use the same Project ID and API Key on every device.':'Turn on to share across devices via your STYLUXE Firebase project.'}</div>`;
+    <div class="hint">${sync.enabled?(hasBuiltin()&&sync.projectId===BUILTIN_SYNC.projectId?'Set up automatically by this app. Business details above are shared between devices too.':'Use the same Project ID and API Key on every device.'):'Turn on to share across devices via your STYLUXE Firebase project.'}</div>`;
   document.getElementById('settingsBody').innerHTML=h;
 }
 
@@ -634,12 +640,24 @@ async function apiUpload(d){const body={fields:{json:{stringValue:JSON.stringify
 async function apiDelete(id){const r=await fetch(`${base()}/${COLLECTION}/${id}?key=${sync.apiKey}`,{method:'DELETE'});if(!r.ok&&r.status!==404)throw 0;}
 async function apiGetCounters(){const r=await fetch(`${base()}/meta/${COLLECTION}_counters?key=${sync.apiKey}`);if(r.status===404)return{};if(!r.ok)throw 0;const j=await r.json();try{return JSON.parse(j.fields?.json?.stringValue||'{}');}catch(e){return{};}}
 async function apiPutCounters(c){const body={fields:{json:{stringValue:JSON.stringify(c)}}};const r=await fetch(`${base()}/meta/${COLLECTION}_counters?key=${sync.apiKey}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw 0;}
+async function apiGetSettings(){const r=await fetch(`${base()}/meta/${COLLECTION}_settings?key=${sync.apiKey}`);if(r.status===404)return null;if(!r.ok)throw 0;const j=await r.json();try{return JSON.parse(j.fields?.json?.stringValue||'null');}catch(e){return null;}}
+async function apiPutSettings(v){const body={fields:{json:{stringValue:JSON.stringify(v)}}};const r=await fetch(`${base()}/meta/${COLLECTION}_settings?key=${sync.apiKey}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw 0;}
+/* Business details (name, address, terms...) are shared too: the newest edit wins. */
+async function syncSettings(){
+  const remote=await apiGetSettings();
+  if(remote&&remote.settings&&(remote.at||0)>settingsAt){
+    if(isOpen('settings'))return; // don't change fields under the user's fingers
+    settings={...DEFAULT_SETTINGS,...remote.settings};settingsAt=remote.at;localStorage.sx_settings_at=settingsAt;saveSettings();render();
+  }else if(!remote||settingsAt>(remote.at||0)){await apiPutSettings({at:settingsAt,settings});}
+}
+async function pushSettings(){if(!ready())return;try{await apiPutSettings({at:settingsAt,settings});}catch(e){}}
 function nowTime(){return new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});}
 async function pushDoc(d){if(!ready())return;try{await apiUpload(d);lastSyncText=nowTime();setState('ok');}catch(e){setState('error');}}
 async function pushCounters(){if(!ready())return;try{await reconcileCounters();}catch(e){}}
 async function flushDeletes(){if(!ready())return;for(const id of[...pendingDeletes]){try{await apiDelete(id);pendingDeletes=pendingDeletes.filter(x=>x!==id);savePD();}catch(e){}}}
 async function reconcileCounters(){const remote=await apiGetCounters();let m={...counters};for(const k in remote)m[k]=Math.max(m[k]||0,remote[k]);for(const kind in KIND){const dm=Math.max(0,...docs.filter(d=>d.kind===kind).map(d=>parseInt(d.number)||0));m[kind]=Math.max(m[kind]||0,dm);}const ch=JSON.stringify(m)!==JSON.stringify(counters);if(ch){counters=m;saveCounters();}if(JSON.stringify(m)!==JSON.stringify(remote))await apiPutCounters(m);if(ch)render();}
 async function pull(){const remote=await apiFetchAll();const byId={};docs.forEach(d=>byId[d.id]=d);remote.forEach(r=>{if(pendingDeletes.includes(r.id))return;const l=byId[r.id];if(!l||new Date(r.updatedAt)>=new Date(l.updatedAt))byId[r.id]=r;});docs=Object.values(byId).sort((a,b)=>ymd(b.date).localeCompare(ymd(a.date)));save();render();await reconcileCounters();
+  try{await syncSettings();}catch(e){}
   const fixed=fixDuplicates();
   if(fixed.length){save();render();for(const f of fixed)await apiUpload(f.d);await reconcileCounters();
     toast(fixed.map(f=>`${KIND[f.d.kind].list} #${f.old} was renumbered to #${f.d.number}`).join('\n')+' because another device used the same number.',7000);}

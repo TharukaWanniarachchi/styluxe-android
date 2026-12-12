@@ -39,6 +39,18 @@ jobs:
             echo "::warning::STYLUXE_KEYSTORE_BASE64 secret not set - APK is signed with a temporary debug key and will NOT install over an existing STYLUXE app."
           fi
 
+      - name: Add built-in sync settings
+        env:
+          FB_PROJECT: ${{ secrets.STYLUXE_FIREBASE_PROJECT_ID }}
+          FB_KEY: ${{ secrets.STYLUXE_FIREBASE_API_KEY }}
+        run: |
+          if [ -n "$FB_PROJECT" ] && [ -n "$FB_KEY" ]; then
+            python3 -c "import os;p='app/src/main/assets/index.html';s=open(p,encoding='utf-8').read();s=s.replace('__STYLUXE_FIREBASE_PROJECT_ID__',os.environ['FB_PROJECT'].strip()).replace('__STYLUXE_FIREBASE_API_KEY__',os.environ['FB_KEY'].strip());open(p,'w',encoding='utf-8').write(s)"
+            echo "Sync will be set up automatically on new installs."
+          else
+            echo "::warning::STYLUXE_FIREBASE_PROJECT_ID / STYLUXE_FIREBASE_API_KEY secrets not set - sync must be entered by hand."
+          fi
+
       - name: Build APK
         env:
           STYLUXE_KEYSTORE_PASSWORD: ${{ secrets.STYLUXE_KEYSTORE_PASSWORD }}
